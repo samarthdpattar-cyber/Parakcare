@@ -1,0 +1,25 @@
+{
+  "name": "ParkCare – Hubballi HDMC Park Complaint Tracker",
+  "short_name": "ParkCare",
+  "description": "Report public park and garden maintenance complaints in Hubballi (HDMC) and track repair progress.",
+  "start_url": "/login.html",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f4f7f5",
+  "theme_color": "#15803d",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

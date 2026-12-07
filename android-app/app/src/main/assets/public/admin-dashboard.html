@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#15803d" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+  <title>Area Admin Dashboard – ParkCare</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+  <div class="dashboard-layout">
+    <aside class="sidebar" id="sidebar">
+      <a href="/admin-dashboard.html" class="brand">
+        <span class="brand-icon"><i class="fa-solid fa-shield-halved"></i></span>
+        <span>ParkCare Admin</span>
+      </a>
+      <nav class="sidebar-nav">
+        <button class="sidebar-link active" data-section="adminComplaintsSection">
+          <span class="left"><i class="fa-solid fa-table-list"></i> Area Complaints</span>
+        </button>
+        <button class="sidebar-link" data-section="adminReportsSection">
+          <span class="left"><i class="fa-solid fa-chart-pie"></i> Area Reports</span>
+        </button>
+        <button class="sidebar-link" data-section="adminSupportSection">
+          <span class="left"><i class="fa-solid fa-headset"></i> Citizen Support</span>
+        </button>
+        <button class="sidebar-link" id="logoutBtn" style="margin-top: auto; color: #fca5a5;">
+          <span class="left"><i class="fa-solid fa-right-from-bracket"></i> Logout</span>
+        </button>
+      </nav>
+    </aside>
+
+    <div class="main-content">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="mobile-menu-btn" id="mobileSidebarToggle" aria-label="Toggle Menu">
+            <i class="fa-solid fa-bars"></i>
+          </button>
+          <span class="topbar-title">Area Administrator Dashboard</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span class="location-badge" title="Assigned Location (Locked)">
+            <i class="fa-solid fa-location-dot"></i>
+            <span id="adminAssignedArea">Assigned Area: Loading...</span>
+          </span>
+          <div class="user-pill">
+            <i class="fa-solid fa-user-shield"></i>
+            <span id="adminUserName">Loading...</span>
+          </div>
+        </div>
+      </header>
+
+      <main class="page-body">
+        <!-- Section 1: Area Complaint Management Table (with Area KPI Cards) -->
+        <section id="adminComplaintsSection" class="dashboard-section">
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div>
+                <div class="stat-label">Total (Assigned Area)</div>
+                <div class="stat-value" id="adminStatTotal">0</div>
+              </div>
+              <div class="stat-icon"><i class="fa-solid fa-folder-open"></i></div>
+            </div>
+            <div class="stat-card">
+              <div>
+                <div class="stat-label">Pending (Submitted)</div>
+                <div class="stat-value" id="adminStatPending">0</div>
+              </div>
+              <div class="stat-icon"><i class="fa-solid fa-clock"></i></div>
+            </div>
+            <div class="stat-card">
+              <div>
+                <div class="stat-label">Under Review</div>
+                <div class="stat-value" id="adminStatReview">0</div>
+              </div>
+              <div class="stat-icon"><i class="fa-solid fa-magnifying-glass"></i></div>
+            </div>
+            <div class="stat-card">
+              <div>
+                <div class="stat-label">In Progress</div>
+                <div class="stat-value" id="adminStatProgress">0</div>
+              </div>
+              <div class="stat-icon"><i class="fa-solid fa-screwdriver-wrench"></i></div>
+            </div>
+            <div class="stat-card">
+              <div>
+                <div class="stat-label">Resolved</div>
+                <div class="stat-value" id="adminStatResolved">0</div>
+              </div>
+              <div class="stat-icon"><i class="fa-solid fa-circle-check"></i></div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div class="panel-title">
+                <i class="fa-solid fa-clipboard-list" style="color: var(--green-700);"></i>
+                Complaint Management (<span id="areaTitleLabel">Your Area</span>)
+              </div>
+            </div>
+
+            <div class="filters-bar">
+              <input type="text" id="adminSearch" class="form-control" placeholder="Search #ID, title, park, or landmark..." />
+              <select id="adminFilterCategory" class="form-select">
+                <option value="All">All Categories</option>
+              </select>
+              <select id="adminFilterStatus" class="form-select">
+                <option value="All">All Statuses</option>
+                <option value="Submitted">Submitted</option>
+                <option value="Under Review">Under Review</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Resolved">Resolved</option>
+                <option value="Rejected">Rejected</option>
+              </select>
+              <select id="adminFilterPriority" class="form-select">
+                <option value="All">All Priorities</option>
+                <option value="Urgent">Urgent</option>
+                <option value="High">High</option>
+                <option value="Medium">Medium</option>
+                <option value="Low">Low</option>
+              </select>
+            </div>
+
+            <div id="adminComplaintsLoader" class="spinner hidden"></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Complaint, Park &amp; Location</th>
+                    <th>Category</th>
+                    <th>Citizen</th>
+                    <th>Photo</th>
+                    <th>Priority</th>
+                    <th>Status</th>
+                    <th>Submitted</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="adminComplaintsTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- Section 2: Area Reports & Charts -->
+        <section id="adminReportsSection" class="dashboard-section hidden">
+          <div class="panel" style="margin-bottom: 20px;">
+            <div class="panel-header">
+              <div class="panel-title">
+                <i class="fa-solid fa-file-contract" style="color: var(--green-700);"></i>
+                Area Performance Summary
+              </div>
+              <span class="location-badge" id="reportLocationBadge">Area Report</span>
+            </div>
+            <p style="font-size: 0.95rem; color: var(--text-muted);">
+              Resolution Rate in your assigned area:
+              <strong id="areaResolutionRate" style="color: var(--green-800); font-size: 1.1rem;">0%</strong>
+              &bull; Open High/Urgent Issues:
+              <strong id="areaHighUrgentCount" style="color: #b91c1c;">0</strong>
+            </p>
+          </div>
+
+          <div class="charts-grid">
+            <div class="panel">
+              <div class="panel-header">
+                <div class="panel-title">
+                  <i class="fa-solid fa-chart-pie" style="color: var(--green-700);"></i>
+                  Area Complaints by Status
+                </div>
+              </div>
+              <div class="chart-container">
+                <canvas id="statusChart"></canvas>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <div class="panel-title">
+                  <i class="fa-solid fa-chart-column" style="color: var(--green-700);"></i>
+                  Area Complaints by Category
+                </div>
+              </div>
+              <div class="chart-container">
+                <canvas id="categoryChart"></canvas>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Section 3: Citizen Support Requests -->
+        <section id="adminSupportSection" class="dashboard-section hidden">
+          <div class="panel">
+            <div class="panel-header">
+              <div class="panel-title">
+                <i class="fa-solid fa-headset" style="color: var(--green-700);"></i>
+                Citizen Customer Support Requests
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Subject &amp; Message</th>
+                    <th>Topic</th>
+                    <th>Citizen</th>
+                    <th>Status</th>
+                    <th>Submitted</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="adminSupportTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="mobile-bottom-nav" aria-label="Mobile Admin Navigation">
+    <button class="mobile-bottom-btn active" data-section="adminComplaintsSection">
+      <i class="fa-solid fa-table-list"></i>
+      <span>Complaints</span>
+    </button>
+    <button class="mobile-bottom-btn" data-section="adminReportsSection">
+      <i class="fa-solid fa-chart-pie"></i>
+      <span>Reports</span>
+    </button>
+    <button class="mobile-bottom-btn" data-section="adminSupportSection">
+      <i class="fa-solid fa-headset"></i>
+      <span>Support</span>
+    </button>
+    <button class="mobile-bottom-btn" id="mobileLogoutBtn">
+      <i class="fa-solid fa-right-from-bracket"></i>
+      <span>Logout</span>
+    </button>
+  </nav>
+
+  <!-- Complaint Details & Status Update Modal -->
+  <div class="modal-backdrop" id="manageModal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="manageModalTitle">Complaint Details</h3>
+        <button class="modal-close" id="closeManageModal" aria-label="Close">&times;</button>
+      </div>
+      <div id="manageComplaintSummary" style="margin-bottom: 16px;"></div>
+
+      <form id="manageComplaintForm">
+        <input type="hidden" id="editComplaintId" />
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="editStatus">Update Status</label>
+            <select id="editStatus" class="form-select" required>
+              <option value="Submitted">Submitted</option>
+              <option value="Under Review">Under Review</option>
+              <option value="In Progress">In Progress</option>
+              <option value="Resolved">Resolved</option>
+              <option value="Rejected">Rejected</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="editPriority">Set Priority</label>
+            <select id="editPriority" class="form-select" required>
+              <option value="Low">Low</option>
+              <option value="Medium">Medium</option>
+              <option value="High">High</option>
+              <option value="Urgent">Urgent</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="editResponse">Official Response to Citizen</label>
+          <textarea id="editResponse" class="form-textarea" placeholder="Write an official status update or resolution note..."></textarea>
+        </div>
+        <button type="submit" id="saveUpdateBtn" class="btn btn-primary" style="width: 100%;">
+          <i class="fa-solid fa-floppy-disk"></i> Save Update &amp; Notify Citizen
+        </button>
+      </form>
+
+      <div id="manageComplaintHistory" style="margin-top: 20px;"></div>
+    </div>
+  </div>
+
+  <!-- Support Reply Modal -->
+  <div class="modal-backdrop" id="supportReplyModal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="supportModalTitle">Reply to Support Ticket</h3>
+        <button class="modal-close" id="closeSupportModal" aria-label="Close">&times;</button>
+      </div>
+      <div id="supportTicketSummary" style="margin-bottom: 14px;"></div>
+      <form id="supportReplyForm">
+        <input type="hidden" id="editSupportId" />
+        <div class="form-group">
+          <label class="form-label" for="editSupportStatus">Ticket Status</label>
+          <select id="editSupportStatus" class="form-select" required>
+            <option value="Open">Open</option>
+            <option value="In Review">In Review</option>
+            <option value="Resolved">Resolved</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="editSupportReply">Official Support Reply</label>
+          <textarea id="editSupportReply" class="form-textarea" placeholder="Write a helpful reply for the citizen..."></textarea>
+        </div>
+        <button type="submit" id="saveSupportBtn" class="btn btn-primary" style="width: 100%;">
+          <i class="fa-solid fa-reply"></i> Save Support Response
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Photo Lightbox Modal -->
+  <div class="modal-backdrop" id="photoModal">
+    <div class="modal-box" style="max-width: 780px; text-align: center;">
+      <div class="modal-header">
+        <h3>Complaint Photograph</h3>
+        <button class="modal-close" id="closePhotoModal" aria-label="Close">&times;</button>
+      </div>
+      <img id="photoModalImg" src="" alt="Full complaint photograph" style="max-height: 70vh; margin: 0 auto; border-radius: 10px;" />
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="/js/main.js"></script>
+  <script src="/js/admin.js"></script>
+</body>
+</html>

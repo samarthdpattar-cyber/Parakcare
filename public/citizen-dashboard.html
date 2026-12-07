@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#15803d" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+  <title>Citizen Dashboard – ParkCare</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+  <div class="dashboard-layout">
+    <aside class="sidebar" id="sidebar">
+      <a href="/citizen-dashboard.html" class="brand">
+        <span class="brand-icon"><i class="fa-solid fa-tree"></i></span>
+        <span>ParkCare</span>
+      </a>
+      <nav class="sidebar-nav">
+        <button type="button" class="sidebar-link active" data-section="overviewSection">
+          <span class="left"><i class="fa-solid fa-clipboard-list"></i> My Complaints</span>
+        </button>
+        <button type="button" class="sidebar-link" data-section="submitSection">
+          <span class="left"><i class="fa-solid fa-plus-circle"></i> Submit Complaint</span>
+        </button>
+        <button type="button" class="sidebar-link" data-section="notificationsSection">
+          <span class="left"><i class="fa-solid fa-bell"></i> Notifications</span>
+          <span class="badge-count hidden" id="notifSidebarBadge">0</span>
+        </button>
+        <button type="button" class="sidebar-link" data-section="profileSection">
+          <span class="left"><i class="fa-solid fa-id-card"></i> My Profile</span>
+        </button>
+        <button type="button" class="sidebar-link" data-section="supportSection">
+          <span class="left"><i class="fa-solid fa-headset"></i> Customer Support / Service</span>
+        </button>
+        <button type="button" class="sidebar-link" id="logoutBtn" style="margin-top: auto; color: #fca5a5;">
+          <span class="left"><i class="fa-solid fa-right-from-bracket"></i> Logout</span>
+        </button>
+      </nav>
+    </aside>
+
+    <div class="main-content">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="mobile-menu-btn" id="mobileSidebarToggle" aria-label="Toggle Menu">
+            <i class="fa-solid fa-bars"></i>
+          </button>
+          <span class="topbar-title">Citizen Dashboard</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <button type="button" id="installAppBtn" class="btn btn-outline btn-sm hidden">
+            <i class="fa-solid fa-download"></i> Install
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" id="quickNotifBtn">
+            <i class="fa-solid fa-bell"></i>
+            <span id="notifTopCount">0</span>
+          </button>
+          <div class="user-pill">
+            <i class="fa-solid fa-user"></i>
+            <span id="citizenUserName">Loading...</span>
+          </div>
+        </div>
+      </header>
+
+      <main class="page-body">
+        <!-- Section 1: My Complaints (Includes Welcome Banner + Status KPIs) -->
+        <section id="overviewSection" class="dashboard-section">
+          <div class="welcome-banner">
+            <div>
+              <h2 id="welcomeHeading">Welcome to ParkCare</h2>
+              <p>Report public park maintenance problems in Hubballi and track official HDMC repair progress.</p>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+              <button type="button" class="btn btn-secondary" id="bannerSubmitBtn" style="background: var(--white); color: var(--green-900); border-color: transparent;">
+                <i class="fa-solid fa-plus"></i> Submit Complaint
+              </button>
+              <button type="button" class="btn btn-outline" id="bannerSupportBtn" style="color: var(--white); border-color: rgba(255,255,255,0.55);">
+                <i class="fa-solid fa-headset"></i> Customer Support
+              </button>
+            </div>
+          </div>
+
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div>
+                <div class="stat-label">Total Complaints</div>
+                <div class="stat-value" id="statTotal">0</div>
+              </div>
+              <div class="stat-icon"><i class="fa-solid fa-file-lines"></i></div>
+            </div>
+            <div class="stat-card">
+              <div>
+                <div class="stat-label">Submitted / Review</div>
+                <div class="stat-value" id="statPending">0</div>
+              </div>
+              <div class="stat-icon"><i class="fa-solid fa-hourglass-half"></i></div>
+            </div>
+            <div class="stat-card">
+              <div>
+                <div class="stat-label">In Progress</div>
+                <div class="stat-value" id="statInProgress">0</div>
+              </div>
+              <div class="stat-icon"><i class="fa-solid fa-screwdriver-wrench"></i></div>
+            </div>
+            <div class="stat-card">
+              <div>
+                <div class="stat-label">Resolved</div>
+                <div class="stat-value" id="statResolved">0</div>
+              </div>
+              <div class="stat-icon"><i class="fa-solid fa-circle-check"></i></div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div class="panel-title">
+                <i class="fa-solid fa-clipboard-list" style="color: var(--green-700);"></i>
+                My Complaints
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="goToSubmitBtn">
+                <i class="fa-solid fa-plus"></i> Submit Complaint
+              </button>
+            </div>
+
+            <div class="filters-bar">
+              <input type="text" id="filterSearch" class="form-control" placeholder="Search title, park, landmark, or area..." />
+              <select id="filterCategory" class="form-select">
+                <option value="All">All Categories</option>
+              </select>
+              <select id="filterStatus" class="form-select">
+                <option value="All">All Statuses</option>
+                <option value="Submitted">Submitted</option>
+                <option value="Under Review">Under Review</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Resolved">Resolved</option>
+                <option value="Rejected">Rejected</option>
+              </select>
+              <button type="button" class="btn btn-outline" id="resetFiltersBtn">
+                <i class="fa-solid fa-rotate-left"></i> Reset
+              </button>
+            </div>
+
+            <div id="complaintsLoading" class="spinner hidden"></div>
+            <div id="complaintsContainer" class="complaints-grid"></div>
+          </div>
+        </section>
+
+        <!-- Section 2: Submit Complaint (with Exact Location & GPS) -->
+        <section id="submitSection" class="dashboard-section hidden">
+          <div class="panel">
+            <div class="panel-header">
+              <div class="panel-title">
+                <i class="fa-solid fa-paper-plane" style="color: var(--green-700);"></i>
+                Submit a Park Maintenance Complaint
+              </div>
+            </div>
+
+            <div id="submitAlert" class="alert-inline alert-error"></div>
+
+            <form id="complaintForm">
+              <div class="form-group">
+                <label class="form-label" for="compTitle">Complaint Title *</label>
+                <input type="text" id="compTitle" class="form-control" placeholder="e.g., Broken streetlight near main fountain" required />
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="compDescription">Detailed Description *</label>
+                <textarea id="compDescription" class="form-textarea" placeholder="Describe the maintenance issue clearly..." required></textarea>
+                <div style="margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;">
+                  <button type="button" id="suggestBtn" class="btn btn-secondary btn-sm">
+                    <i class="fa-solid fa-wand-magic-sparkles"></i> Suggest Category
+                  </button>
+                  <span id="suggestHint" style="font-size: 0.84rem; color: var(--text-muted);"></span>
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="form-label" for="compCategory">Complaint Category *</label>
+                  <select id="compCategory" class="form-select" required>
+                    <option value="">Select category...</option>
+                  </select>
+                </div>
+
+                <div class="form-group">
+                  <label class="form-label" for="compPark">Park Name *</label>
+                  <input type="text" id="compPark" class="form-control" placeholder="e.g., Indira Glass House Garden" required />
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="form-label" for="compCity">City *</label>
+                  <select id="compCity" class="form-select" required>
+                    <option value="">Select city...</option>
+                  </select>
+                </div>
+
+                <div class="form-group">
+                  <label class="form-label" for="compArea">Area / Locality *</label>
+                  <select id="compArea" class="form-select" required disabled>
+                    <option value="">Select city first...</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="compLocation">Exact Location / Landmark Inside Park *</label>
+                <input type="text" id="compLocation" class="form-control" placeholder="e.g., Near East Gate Walking Track / Children Play Zone" required />
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">GPS Location (Optional – Works on Phone &amp; Desktop)</label>
+                <div class="gps-row">
+                  <button type="button" id="gpsBtn" class="btn btn-outline btn-sm">
+                    <i class="fa-solid fa-location-crosshairs"></i> Use My GPS Location
+                  </button>
+                  <input type="number" step="any" id="compLat" class="form-control" placeholder="Latitude (e.g. 15.3647)" />
+                  <input type="number" step="any" id="compLng" class="form-control" placeholder="Longitude (e.g. 75.1240)" />
+                </div>
+                <div id="gpsStatus" style="font-size: 0.84rem; color: var(--text-muted); margin-top: 6px;"></div>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="compImage">Optional Photograph (JPG, PNG, WebP – Max 5 MB)</label>
+                <label class="upload-box" for="compImage" style="display: block;">
+                  <i class="fa-solid fa-cloud-arrow-up" style="font-size: 1.8rem; color: var(--green-700);"></i>
+                  <p style="margin-top: 6px; font-weight: 600;">Tap or click to upload / take a photo (optional)</p>
+                  <p style="font-size: 0.82rem; color: var(--text-muted);">Supported formats: JPG, PNG, WebP</p>
+                  <input type="file" id="compImage" accept="image/jpeg,image/png,image/webp" class="hidden" />
+                  <img id="imagePreview" class="upload-preview hidden" alt="Selected complaint preview" />
+                </label>
+              </div>
+
+              <button type="submit" id="submitComplaintBtn" class="btn btn-primary">
+                <i class="fa-solid fa-paper-plane"></i> Submit Complaint
+              </button>
+            </form>
+          </div>
+        </section>
+
+        <!-- Section 3: Notifications -->
+        <section id="notificationsSection" class="dashboard-section hidden">
+          <div class="panel">
+            <div class="panel-header">
+              <div class="panel-title">
+                <i class="fa-solid fa-bell" style="color: var(--green-700);"></i>
+                Administrator Updates &amp; Notifications
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" id="markReadBtn">
+                <i class="fa-solid fa-check-double"></i> Mark All as Read
+              </button>
+            </div>
+            <div id="notificationsContainer"></div>
+          </div>
+        </section>
+
+        <!-- Section 4: Citizen Profile -->
+        <section id="profileSection" class="dashboard-section hidden">
+          <div class="panel" style="max-width: 640px;">
+            <div class="panel-header">
+              <div class="panel-title">
+                <i class="fa-solid fa-id-card" style="color: var(--green-700);"></i>
+                My Citizen Profile
+              </div>
+            </div>
+
+            <div id="profileAlert" class="alert-inline alert-error"></div>
+
+            <form id="profileForm">
+              <div class="form-group">
+                <label class="form-label" for="profName">Full Name</label>
+                <input type="text" id="profName" class="form-control" minlength="2" required />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="profEmail">Email Address</label>
+                <input type="email" id="profEmail" class="form-control" disabled />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="profPhone">Phone Number</label>
+                <input type="tel" id="profPhone" class="form-control" required />
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="form-label">Account Role</label>
+                  <input type="text" id="profRole" class="form-control" value="Citizen" disabled />
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Member Since</label>
+                  <input type="text" id="profJoined" class="form-control" disabled />
+                </div>
+              </div>
+              <button type="submit" id="saveProfileBtn" class="btn btn-primary">
+                <i class="fa-solid fa-floppy-disk"></i> Save Profile Changes
+              </button>
+            </form>
+          </div>
+        </section>
+
+        <!-- Section 5 (Last): Customer Support / Service -->
+        <section id="supportSection" class="dashboard-section hidden">
+          <div class="panel">
+            <div class="panel-header">
+              <div class="panel-title">
+                <i class="fa-solid fa-headset" style="color: var(--green-700);"></i>
+                Customer Support &amp; Citizen Service Desk (Hubballi – HDMC)
+              </div>
+            </div>
+
+            <div class="support-grid">
+              <div class="support-info-card">
+                <h4><i class="fa-solid fa-clock"></i> Service Desk Hours</h4>
+                <p>Monday – Saturday, 9:30 AM to 5:30 PM IST for Hubballi public park &amp; garden maintenance inquiries.</p>
+              </div>
+              <div class="support-info-card">
+                <h4><i class="fa-solid fa-map-location-dot"></i> Missing Park or Ward?</h4>
+                <p>Use the form below with topic <strong>Location / Park Request</strong> if your park landmark needs attention.</p>
+              </div>
+              <div class="support-info-card">
+                <h4><i class="fa-solid fa-list-check"></i> Complaint Follow-Up</h4>
+                <p>Include your Complaint <strong>#ID</strong> when requesting an urgent follow-up or clarification from HDMC.</p>
+              </div>
+            </div>
+
+            <div id="supportAlert" class="alert-inline alert-error"></div>
+
+            <form id="supportForm" style="margin-bottom: 26px;">
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="form-label" for="supportSubject">Subject *</label>
+                  <input type="text" id="supportSubject" class="form-control" placeholder="e.g., Follow-up on Complaint #1" required />
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="supportCategory">Service / Support Topic *</label>
+                  <select id="supportCategory" class="form-select" required>
+                    <option value="">Select topic...</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="supportMessage">How can we help you? *</label>
+                <textarea id="supportMessage" class="form-textarea" placeholder="Write your question, complaint #ID follow-up, or service request..." required></textarea>
+              </div>
+              <button type="submit" id="submitSupportBtn" class="btn btn-primary">
+                <i class="fa-solid fa-paper-plane"></i> Send Support Request
+              </button>
+            </form>
+
+            <h3 style="font-size: 1.05rem; color: var(--green-950); margin-bottom: 12px;">
+              <i class="fa-solid fa-ticket" style="color: var(--green-700);"></i> My Support Tickets
+            </h3>
+            <div id="supportTicketsContainer"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation (Support / Service placed LAST) -->
+  <nav class="mobile-bottom-nav" aria-label="Mobile Navigation">
+    <button type="button" class="mobile-bottom-btn active" data-section="overviewSection">
+      <i class="fa-solid fa-clipboard-list"></i>
+      <span>Complaints</span>
+    </button>
+    <button type="button" class="mobile-bottom-btn" data-section="submitSection">
+      <i class="fa-solid fa-plus-circle"></i>
+      <span>Submit</span>
+    </button>
+    <button type="button" class="mobile-bottom-btn" data-section="notificationsSection">
+      <i class="fa-solid fa-bell"></i>
+      <span>Alerts</span>
+    </button>
+    <button type="button" class="mobile-bottom-btn" data-section="profileSection">
+      <i class="fa-solid fa-user"></i>
+      <span>Profile</span>
+    </button>
+    <button type="button" class="mobile-bottom-btn" data-section="supportSection">
+      <i class="fa-solid fa-headset"></i>
+      <span>Support</span>
+    </button>
+  </nav>
+
+  <!-- Complaint Detail & History Modal -->
+  <div class="modal-backdrop" id="detailModal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="detailModalTitle">Complaint Details</h3>
+        <button type="button" class="modal-close" id="closeDetailModal" aria-label="Close">&times;</button>
+      </div>
+      <div id="detailModalBody"></div>
+    </div>
+  </div>
+
+  <script src="/js/main.js"></script>
+  <script src="/js/citizen.js"></script>
+</body>
+</html>

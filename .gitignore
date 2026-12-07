@@ -1,0 +1,12 @@
+node_modules/
+.env
+database/*.db
+database/*.db-wal
+database/*.db-shm
+uploads/*
+!uploads/.gitkeep
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/local.properties
+*.apk

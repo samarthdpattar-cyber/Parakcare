@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#15803d" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+  <title>Sign In – ParkCare</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="nav-container">
+      <a href="/login.html" class="brand">
+        <span class="brand-icon"><i class="fa-solid fa-tree"></i></span>
+        <span>ParkCare</span>
+      </a>
+      <div class="nav-actions">
+        <button type="button" id="installAppBtn" class="btn btn-outline btn-sm hidden">
+          <i class="fa-solid fa-download"></i> Install App
+        </button>
+        <a href="/register.html" class="btn btn-primary btn-sm">Citizen Register</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="auth-wrapper">
+    <div class="auth-card">
+      <div class="auth-header">
+        <div class="icon-circle" style="margin: 0 auto 12px;">
+          <i class="fa-solid fa-shield-halved"></i>
+        </div>
+        <h1>ParkCare – Hubballi (HDMC)</h1>
+        <p>Hubballi Public Park &amp; Garden Maintenance Complaint System</p>
+      </div>
+
+      <!-- Role Selection Tabs -->
+      <div class="role-tabs" role="tablist" aria-label="Select Login Portal">
+        <button type="button" class="role-tab active" data-role="citizen" id="citizenTabBtn">
+          <i class="fa-solid fa-user"></i> Citizen Login
+        </button>
+        <button type="button" class="role-tab" data-role="admin" id="adminTabBtn">
+          <i class="fa-solid fa-user-shield"></i> Admin Login
+        </button>
+      </div>
+
+      <p id="portalHint" style="font-size: 0.85rem; color: var(--text-muted); text-align: center; margin-bottom: 16px;">
+        Sign in as a Citizen to report and track public park maintenance issues.
+      </p>
+
+      <div id="authAlert" class="alert-inline alert-error"></div>
+
+      <form id="loginForm">
+        <div class="form-group">
+          <label class="form-label" for="loginEmail" id="loginEmailLabel">Email Address</label>
+          <input type="email" id="loginEmail" class="form-control" placeholder="you@example.com" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="loginPassword">Password</label>
+          <input type="password" id="loginPassword" class="form-control" placeholder="Enter your password" required />
+        </div>
+        <button type="submit" id="loginBtn" class="btn btn-primary" style="width: 100%;">
+          <i class="fa-solid fa-lock"></i> Sign In as Citizen
+        </button>
+      </form>
+
+      <div id="citizenRegisterLink" style="text-align: center; margin-top: 18px; font-size: 0.9rem; color: var(--text-muted);">
+        New Citizen? <a href="/register.html" style="color: var(--green-700); font-weight: 700;">Create a Citizen Account</a>
+      </div>
+
+      <div id="adminSetupNote" class="hidden" style="text-align: center; margin-top: 18px; font-size: 0.84rem; color: var(--text-muted); background: var(--green-50); padding: 10px 12px; border-radius: 8px;">
+        <i class="fa-solid fa-circle-info" style="color: var(--green-700);"></i>
+        Administrator accounts are assigned to a specific city &amp; locality by the system administrator.
+      </div>
+
+      <!-- One-time HDMC Admin setup shown inside standalone Android APK only if no admin exists on device -->
+      <form id="mobileAdminSetupForm" class="hidden" style="margin-top: 16px; border-top: 1px solid var(--border); padding-top: 16px;">
+        <p style="font-size: 0.85rem; color: var(--green-900); font-weight: 700; margin-bottom: 10px;">
+          <i class="fa-solid fa-user-shield"></i> First-Time Setup: Create Hubballi (HDMC) Admin
+        </p>
+        <div class="form-group">
+          <label class="form-label" for="setupAdminName">Admin Full Name *</label>
+          <input type="text" id="setupAdminName" class="form-control" placeholder="e.g., Samarth Pattar" minlength="2" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="setupAdminEmail">Official Email *</label>
+          <input type="email" id="setupAdminEmail" class="form-control" placeholder="admin@hdmc.local" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="setupAdminPassword">Password (min 6 characters) *</label>
+          <input type="password" id="setupAdminPassword" class="form-control" placeholder="Create Admin Password" minlength="6" required />
+        </div>
+        <button type="submit" id="setupAdminBtn" class="btn btn-primary" style="width: 100%;">
+          <i class="fa-solid fa-shield-halved"></i> Create HDMC Admin &amp; Enter
+        </button>
+      </form>
+
+      <div id="apkDownloadBox" style="text-align: center; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border);">
+        <a href="/download/parkcare.apk" class="btn btn-outline btn-sm" download="ParkCare-Android.apk">
+          <i class="fa-brands fa-android" style="color: var(--green-700);"></i> Download Android App (.APK)
+        </a>
+      </div>
+    </div>
+  </main>
+
+  <script src="/js/main.js"></script>
+  <script src="/js/auth.js"></script>
+</body>
+</html>
