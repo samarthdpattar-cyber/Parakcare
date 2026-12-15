@@ -22,6 +22,9 @@
   "author": "ParkCare Student Project",
   "license": "MIT",
   "dependencies": {
+    "@netlify/blobs": "^11.1.13",
+    "@netlify/database": "^2.0.4",
+    "@netlify/functions": "^7.0.0",
     "bcryptjs": "^2.4.3",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",

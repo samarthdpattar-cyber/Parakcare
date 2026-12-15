@@ -1,6 +1,13 @@
 const path = require('path');
 const fs = require('fs');
 const { DatabaseSync } = require('node:sqlite');
+const {
+  ALLOWED_CATEGORIES,
+  ALLOWED_STATUSES,
+  ALLOWED_PRIORITIES,
+  ALLOWED_SUPPORT_CATEGORIES,
+  ALLOWED_SUPPORT_STATUSES
+} = require('../config/constants');
 
 const DB_PATH = path.resolve(__dirname, 'parkcare.db');
 
@@ -14,37 +21,6 @@ const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA foreign_keys = ON;');
 db.exec('PRAGMA busy_timeout = 5000;');
 db.exec('PRAGMA journal_mode = WAL;');
-
-const ALLOWED_CATEGORIES = [
-  'Garbage and Waste',
-  'Broken Benches',
-  'Damaged Playground Equipment',
-  'Streetlight Problems',
-  'Water Supply Problems',
-  'Damaged Walking Paths',
-  'Garden Maintenance',
-  'Other'
-];
-
-const ALLOWED_STATUSES = [
-  'Submitted',
-  'Under Review',
-  'In Progress',
-  'Resolved',
-  'Rejected'
-];
-
-const ALLOWED_PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'];
-
-const ALLOWED_SUPPORT_CATEGORIES = [
-  'Complaint Follow-up',
-  'Location / Park Request',
-  'Account Help',
-  'Technical Issue',
-  'Feedback'
-];
-
-const ALLOWED_SUPPORT_STATUSES = ['Open', 'In Review', 'Resolved'];
 
 /**
  * Safely adds new columns to existing SQLite tables without deleting user data.

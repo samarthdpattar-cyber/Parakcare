@@ -9,6 +9,7 @@ const {
   ALLOWED_CATEGORIES,
   ALLOWED_PRIORITIES
 } = require('../database/db');
+const { suggestCategoryAndPriority } = require('../config/constants');
 const { isValidCityArea, canAdminAccessLocation } = require('../config/locations');
 const { requireAuth, requireCitizen } = require('../middleware/auth');
 
@@ -44,51 +45,6 @@ const upload = multer({
     return cb(null, true);
   }
 });
-
-const CATEGORY_KEYWORDS = {
-  'Garbage and Waste': ['garbage', 'trash', 'waste', 'bin', 'litter', 'dump', 'smell', 'plastic', 'rubbish', 'overflow'],
-  'Broken Benches': ['bench', 'seat', 'wooden', 'slat', 'chair', 'sit', 'seating'],
-  'Damaged Playground Equipment': ['swing', 'slide', 'seesaw', 'playground', 'kids', 'play area', 'monkey bars', 'rust', 'chain'],
-  'Streetlight Problems': ['light', 'lamp', 'streetlight', 'bulb', 'dark', 'pole', 'wiring', 'flicker', 'night'],
-  'Water Supply Problems': ['water', 'leak', 'pipe', 'tap', 'fountain', 'puddle', 'flood', 'sprinkler', 'drain', 'valve'],
-  'Damaged Walking Paths': ['path', 'walkway', 'pavement', 'tile', 'crack', 'pothole', 'trip', 'footpath', 'jogging', 'track'],
-  'Garden Maintenance': ['grass', 'weed', 'tree', 'plant', 'lawn', 'bush', 'hedge', 'flower', 'trim', 'overgrown', 'garden']
-};
-
-function suggestCategoryAndPriority(title, description) {
-  const text = `${title} ${description}`.toLowerCase();
-  let bestCategory = 'Other';
-  let bestScore = 0;
-  let bestMatches = [];
-
-  for (const [category, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
-    const matches = keywords.filter((kw) => text.includes(kw));
-    if (matches.length > bestScore) {
-      bestScore = matches.length;
-      bestCategory = category;
-      bestMatches = matches;
-    }
-  }
-
-  let suggestedPriority = 'Medium';
-  if (/(urgent|danger|unsafe|injury|electric|exposed wire|child|broken glass|snapped|flood)/.test(text)) {
-    suggestedPriority = 'Urgent';
-  } else if (/(overflow|dark|leak|broken|crack|hazard|blocked)/.test(text)) {
-    suggestedPriority = 'High';
-  } else if (/(trim|minor|paint|small|fade)/.test(text)) {
-    suggestedPriority = 'Low';
-  }
-
-  const confidence = bestScore === 0 ? 0.25 : Math.min(0.95, 0.45 + bestScore * 0.15);
-
-  return {
-    suggestedCategory: bestCategory,
-    suggestedPriority,
-    confidence: Number(confidence.toFixed(2)),
-    matchedKeywords: bestMatches,
-    method: 'keyword-classifier'
-  };
-}
 
 /**
  * POST /api/complaints/suggest-category
