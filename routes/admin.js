@@ -1,6 +1,8 @@
 const express = require('express');
 const {
-  db,
+  queryAll,
+  queryOne,
+  execute,
   runInTransaction,
   ALLOWED_STATUSES,
   ALLOWED_PRIORITIES,
@@ -21,65 +23,76 @@ router.use(requireAdmin);
  * GET /api/admin/stats
  * Returns complaint statistics and chart datasets strictly for the Admin's assigned jurisdiction.
  */
-router.get('/stats', (req, res) => {
+router.get('/stats', async (req, res) => {
   try {
     const { assigned_city: city, assigned_area: area } = req.authUser;
     const loc = buildAdminLocationWhere(req.authUser);
 
-    const totals = db.prepare(`
-      SELECT
-        COUNT(*) AS total,
-        SUM(CASE WHEN status = 'Submitted' THEN 1 ELSE 0 END) AS pending,
-        SUM(CASE WHEN status = 'Under Review' THEN 1 ELSE 0 END) AS underReview,
-        SUM(CASE WHEN status = 'In Progress' THEN 1 ELSE 0 END) AS inProgress,
-        SUM(CASE WHEN status = 'Resolved' THEN 1 ELSE 0 END) AS resolved,
-        SUM(CASE WHEN status = 'Rejected' THEN 1 ELSE 0 END) AS rejected,
-        SUM(CASE WHEN priority IN ('High', 'Urgent') AND status NOT IN ('Resolved', 'Rejected') THEN 1 ELSE 0 END) AS highPriorityOpen
-      FROM complaints
-      WHERE ${loc.clause}
-    `).get(...loc.params);
+    const [totals, byCategoryRaw, byStatusRaw, byPriorityRaw] = await Promise.all([
+      queryOne(
+        `
+          SELECT
+            COUNT(*) AS total,
+            SUM(CASE WHEN status = 'Submitted' THEN 1 ELSE 0 END) AS pending,
+            SUM(CASE WHEN status = 'Under Review' THEN 1 ELSE 0 END) AS underReview,
+            SUM(CASE WHEN status = 'In Progress' THEN 1 ELSE 0 END) AS inProgress,
+            SUM(CASE WHEN status = 'Resolved' THEN 1 ELSE 0 END) AS resolved,
+            SUM(CASE WHEN status = 'Rejected' THEN 1 ELSE 0 END) AS rejected,
+            SUM(CASE WHEN priority IN ('High', 'Urgent') AND status NOT IN ('Resolved', 'Rejected') THEN 1 ELSE 0 END) AS highPriorityOpen
+          FROM complaints
+          WHERE ${loc.clause}
+        `,
+        loc.params
+      ),
+      queryAll(
+        `
+          SELECT category, COUNT(*) AS count
+          FROM complaints
+          WHERE ${loc.clause}
+          GROUP BY category
+          ORDER BY count DESC
+        `,
+        loc.params
+      ),
+      queryAll(
+        `
+          SELECT status, COUNT(*) AS count
+          FROM complaints
+          WHERE ${loc.clause}
+          GROUP BY status
+        `,
+        loc.params
+      ),
+      queryAll(
+        `
+          SELECT priority, COUNT(*) AS count
+          FROM complaints
+          WHERE ${loc.clause}
+          GROUP BY priority
+        `,
+        loc.params
+      )
+    ]);
 
-    const byCategory = db.prepare(`
-      SELECT category, COUNT(*) AS count
-      FROM complaints
-      WHERE ${loc.clause}
-      GROUP BY category
-      ORDER BY count DESC
-    `).all(...loc.params);
-
-    const byStatus = db.prepare(`
-      SELECT status, COUNT(*) AS count
-      FROM complaints
-      WHERE ${loc.clause}
-      GROUP BY status
-    `).all(...loc.params);
-
-    const byPriority = db.prepare(`
-      SELECT priority, COUNT(*) AS count
-      FROM complaints
-      WHERE ${loc.clause}
-      GROUP BY priority
-    `).all(...loc.params);
-
-    const total = totals.total || 0;
-    const resolved = totals.resolved || 0;
+    const total = Number(totals?.total || 0);
+    const resolved = Number(totals?.resolved || 0);
     const resolutionRate = total > 0 ? Math.round((resolved / total) * 100) : 0;
 
     return res.json({
       assignedLocation: { city, area },
       totals: {
         total,
-        pending: totals.pending || 0,
-        underReview: totals.underReview || 0,
-        inProgress: totals.inProgress || 0,
+        pending: Number(totals?.pending || 0),
+        underReview: Number(totals?.underReview || totals?.underreview || 0),
+        inProgress: Number(totals?.inProgress || totals?.inprogress || 0),
         resolved,
-        rejected: totals.rejected || 0,
-        highPriorityOpen: totals.highPriorityOpen || 0,
+        rejected: Number(totals?.rejected || 0),
+        highPriorityOpen: Number(totals?.highPriorityOpen || totals?.highpriorityopen || 0),
         resolutionRate
       },
-      byCategory,
-      byStatus,
-      byPriority
+      byCategory: byCategoryRaw.map((row) => ({ category: row.category, count: Number(row.count || 0) })),
+      byStatus: byStatusRaw.map((row) => ({ status: row.status, count: Number(row.count || 0) })),
+      byPriority: byPriorityRaw.map((row) => ({ priority: row.priority, count: Number(row.count || 0) }))
     });
   } catch (err) {
     console.error('Admin stats error:', err);
@@ -90,9 +103,8 @@ router.get('/stats', (req, res) => {
 /**
  * GET /api/admin/complaints
  * Lists complaints strictly from the Admin's assigned jurisdiction.
- * Supports search by complaint ID or title/park, plus category, status, and priority filters.
  */
-router.get('/complaints', (req, res) => {
+router.get('/complaints', async (req, res) => {
   try {
     const { assigned_city: city, assigned_area: area } = req.authUser;
     const loc = buildAdminLocationWhere(req.authUser, 'c');
@@ -128,13 +140,19 @@ router.get('/complaints', (req, res) => {
     }
     if (search) {
       const cleanedId = search.replace(/^#/, '');
+      const likeTerm = `%${search}%`;
       if (/^\d+$/.test(cleanedId)) {
-        sql += ' AND (c.id = ? OR c.title LIKE ? OR c.park_name LIKE ?)';
-        const likeTerm = `%${search}%`;
+        sql += ' AND (c.id = ? OR LOWER(c.title) LIKE LOWER(?) OR LOWER(c.park_name) LIKE LOWER(?))';
         params.push(Number(cleanedId), likeTerm, likeTerm);
       } else {
-        sql += ' AND (c.title LIKE ? OR c.park_name LIKE ? OR c.location LIKE ? OR c.area LIKE ? OR c.description LIKE ? OR u.name LIKE ?)';
-        const likeTerm = `%${search}%`;
+        sql += ` AND (
+          LOWER(c.title) LIKE LOWER(?)
+          OR LOWER(c.park_name) LIKE LOWER(?)
+          OR LOWER(c.location) LIKE LOWER(?)
+          OR LOWER(c.area) LIKE LOWER(?)
+          OR LOWER(c.description) LIKE LOWER(?)
+          OR LOWER(u.name) LIKE LOWER(?)
+        )`;
         params.push(likeTerm, likeTerm, likeTerm, likeTerm, likeTerm, likeTerm);
       }
     }
@@ -151,7 +169,7 @@ router.get('/complaints', (req, res) => {
         c.id DESC
     `;
 
-    const complaints = db.prepare(sql).all(...params);
+    const complaints = await queryAll(sql, params);
     return res.json({
       assignedLocation: { city, area },
       complaints
@@ -166,23 +184,26 @@ router.get('/complaints', (req, res) => {
  * GET /api/admin/complaints/:id
  * Fetches a single complaint + history ONLY if it belongs to the Admin's assigned jurisdiction.
  */
-router.get('/complaints/:id', (req, res) => {
+router.get('/complaints/:id', async (req, res) => {
   try {
     const complaintId = Number(req.params.id);
     if (!Number.isInteger(complaintId) || complaintId <= 0) {
       return res.status(400).json({ error: 'Invalid complaint ID.' });
     }
 
-    const complaint = db.prepare(`
-      SELECT
-        c.*,
-        u.name AS citizen_name,
-        u.email AS citizen_email,
-        u.phone AS citizen_phone
-      FROM complaints c
-      INNER JOIN users u ON u.id = c.user_id
-      WHERE c.id = ?
-    `).get(complaintId);
+    const complaint = await queryOne(
+      `
+        SELECT
+          c.*,
+          u.name AS citizen_name,
+          u.email AS citizen_email,
+          u.phone AS citizen_phone
+        FROM complaints c
+        INNER JOIN users u ON u.id = c.user_id
+        WHERE c.id = ?
+      `,
+      [complaintId]
+    );
 
     if (!complaint) {
       return res.status(404).json({ error: 'Complaint not found.' });
@@ -194,20 +215,23 @@ router.get('/complaints/:id', (req, res) => {
       });
     }
 
-    const updates = db.prepare(`
-      SELECT
-        cu.id,
-        cu.complaint_id,
-        cu.admin_id,
-        cu.status,
-        cu.message,
-        cu.created_at,
-        COALESCE(u.name, 'Citizen') AS updated_by_name
-      FROM complaint_updates cu
-      LEFT JOIN users u ON u.id = cu.admin_id
-      WHERE cu.complaint_id = ?
-      ORDER BY cu.created_at ASC, cu.id ASC
-    `).all(complaintId);
+    const updates = await queryAll(
+      `
+        SELECT
+          cu.id,
+          cu.complaint_id,
+          cu.admin_id,
+          cu.status,
+          cu.message,
+          cu.created_at,
+          COALESCE(u.name, 'Citizen') AS updated_by_name
+        FROM complaint_updates cu
+        LEFT JOIN users u ON u.id = cu.admin_id
+        WHERE cu.complaint_id = ?
+        ORDER BY cu.created_at ASC, cu.id ASC
+      `,
+      [complaintId]
+    );
 
     return res.json({ complaint, updates });
   } catch (err) {
@@ -220,14 +244,14 @@ router.get('/complaints/:id', (req, res) => {
  * PATCH /api/admin/complaints/:id
  * Updates status, priority, and official response ONLY if the complaint is in the Admin's assigned jurisdiction.
  */
-router.patch('/complaints/:id', (req, res) => {
+router.patch('/complaints/:id', async (req, res) => {
   try {
     const complaintId = Number(req.params.id);
     if (!Number.isInteger(complaintId) || complaintId <= 0) {
       return res.status(400).json({ error: 'Invalid complaint ID.' });
     }
 
-    const existing = db.prepare('SELECT * FROM complaints WHERE id = ?').get(complaintId);
+    const existing = await queryOne('SELECT * FROM complaints WHERE id = ?', [complaintId]);
     if (!existing) {
       return res.status(404).json({ error: 'Complaint not found.' });
     }
@@ -255,18 +279,16 @@ router.patch('/complaints/:id', (req, res) => {
     }
 
     const loc = buildAdminLocationWhere(req.authUser);
+    const updatedAt = new Date().toISOString();
 
-    runInTransaction(() => {
-      db.prepare(`
-        UPDATE complaints
-        SET status = ?, priority = ?, admin_response = ?, updated_at = datetime('now')
-        WHERE id = ? AND ${loc.clause}
-      `).run(
-        nextStatus,
-        nextPriority,
-        adminResponse,
-        complaintId,
-        ...loc.params
+    await runInTransaction(async (tx) => {
+      await tx.execute(
+        `
+          UPDATE complaints
+          SET status = ?, priority = ?, admin_response = ?, updated_at = ?
+          WHERE id = ? AND ${loc.clause}
+        `,
+        [nextStatus, nextPriority, adminResponse, updatedAt, complaintId, ...loc.params]
       );
 
       const statusChanged = existing.status !== nextStatus;
@@ -275,21 +297,27 @@ router.patch('/complaints/:id', (req, res) => {
 
       if (statusChanged || responseChanged || priorityChanged) {
         const message = adminResponse || `Status updated to ${nextStatus} (Priority: ${nextPriority}).`;
-        db.prepare(`
-          INSERT INTO complaint_updates (
-            complaint_id, admin_id, status, message, is_read
-          )
-          VALUES (?, ?, ?, ?, 0)
-        `).run(complaintId, req.authUser.id, nextStatus, message);
+        await tx.execute(
+          `
+            INSERT INTO complaint_updates (
+              complaint_id, admin_id, status, message, is_read
+            )
+            VALUES (?, ?, ?, ?, 0)
+          `,
+          [complaintId, req.authUser.id, nextStatus, message]
+        );
       }
     });
 
-    const updated = db.prepare(`
-      SELECT c.*, u.name AS citizen_name, u.email AS citizen_email, u.phone AS citizen_phone
-      FROM complaints c
-      INNER JOIN users u ON u.id = c.user_id
-      WHERE c.id = ?
-    `).get(complaintId);
+    const updated = await queryOne(
+      `
+        SELECT c.*, u.name AS citizen_name, u.email AS citizen_email, u.phone AS citizen_phone
+        FROM complaints c
+        INNER JOIN users u ON u.id = c.user_id
+        WHERE c.id = ?
+      `,
+      [complaintId]
+    );
 
     return res.json({
       message: 'Complaint updated successfully.',
@@ -305,9 +333,9 @@ router.patch('/complaints/:id', (req, res) => {
  * GET /api/admin/support
  * Lists Customer Support / Service tickets submitted by Citizens.
  */
-router.get('/support', (_req, res) => {
+router.get('/support', async (_req, res) => {
   try {
-    const tickets = db.prepare(`
+    const tickets = await queryAll(`
       SELECT
         st.*,
         u.name AS citizen_name,
@@ -323,7 +351,7 @@ router.get('/support', (_req, res) => {
         END ASC,
         st.created_at DESC,
         st.id DESC
-    `).all();
+    `);
 
     return res.json({ tickets });
   } catch (err) {
@@ -336,14 +364,14 @@ router.get('/support', (_req, res) => {
  * PATCH /api/admin/support/:id
  * Allows HDMC Admin to reply to and resolve a Citizen support request.
  */
-router.patch('/support/:id', (req, res) => {
+router.patch('/support/:id', async (req, res) => {
   try {
     const ticketId = Number(req.params.id);
     if (!Number.isInteger(ticketId) || ticketId <= 0) {
       return res.status(400).json({ error: 'Invalid support ticket ID.' });
     }
 
-    const existing = db.prepare('SELECT * FROM support_tickets WHERE id = ?').get(ticketId);
+    const existing = await queryOne('SELECT * FROM support_tickets WHERE id = ?', [ticketId]);
     if (!existing) {
       return res.status(404).json({ error: 'Support ticket not found.' });
     }
@@ -360,22 +388,28 @@ router.patch('/support/:id', (req, res) => {
       return res.status(400).json({ error: 'Support reply cannot exceed 1000 characters.' });
     }
 
-    db.prepare(`
-      UPDATE support_tickets
-      SET status = ?, admin_reply = ?, replied_by = ?, updated_at = datetime('now')
-      WHERE id = ?
-    `).run(nextStatus, adminReply, req.authUser.id, ticketId);
+    await execute(
+      `
+        UPDATE support_tickets
+        SET status = ?, admin_reply = ?, replied_by = ?, updated_at = ?
+        WHERE id = ?
+      `,
+      [nextStatus, adminReply, req.authUser.id, new Date().toISOString(), ticketId]
+    );
 
-    const updated = db.prepare(`
-      SELECT
-        st.*,
-        u.name AS citizen_name,
-        u.email AS citizen_email,
-        u.phone AS citizen_phone
-      FROM support_tickets st
-      INNER JOIN users u ON u.id = st.user_id
-      WHERE st.id = ?
-    `).get(ticketId);
+    const updated = await queryOne(
+      `
+        SELECT
+          st.*,
+          u.name AS citizen_name,
+          u.email AS citizen_email,
+          u.phone AS citizen_phone
+        FROM support_tickets st
+        INNER JOIN users u ON u.id = st.user_id
+        WHERE st.id = ?
+      `,
+      [ticketId]
+    );
 
     return res.json({
       message: 'Support ticket updated successfully.',
@@ -391,32 +425,35 @@ router.patch('/support/:id', (req, res) => {
  * GET /api/admin/notifications
  * Returns persistent notification history strictly for this Admin and their assigned jurisdiction.
  */
-router.get('/notifications', (req, res) => {
+router.get('/notifications', async (req, res) => {
   try {
     const loc = buildAdminLocationWhere(req.authUser, 'c');
 
-    const notifications = db.prepare(`
-      SELECT
-        n.id,
-        n.admin_id,
-        n.complaint_id,
-        n.title,
-        n.message,
-        n.city,
-        n.area,
-        n.is_read,
-        n.created_at,
-        c.title AS complaint_title,
-        c.park_name,
-        c.status AS complaint_status,
-        c.priority AS complaint_priority,
-        u.name AS citizen_name
-      FROM notifications n
-      INNER JOIN complaints c ON c.id = n.complaint_id
-      INNER JOIN users u ON u.id = c.user_id
-      WHERE n.admin_id = ? AND ${loc.clause}
-      ORDER BY n.is_read ASC, n.created_at DESC, n.id DESC
-    `).all(req.authUser.id, ...loc.params);
+    const notifications = await queryAll(
+      `
+        SELECT
+          n.id,
+          n.admin_id,
+          n.complaint_id,
+          n.title,
+          n.message,
+          n.city,
+          n.area,
+          n.is_read,
+          n.created_at,
+          c.title AS complaint_title,
+          c.park_name,
+          c.status AS complaint_status,
+          c.priority AS complaint_priority,
+          u.name AS citizen_name
+        FROM notifications n
+        INNER JOIN complaints c ON c.id = n.complaint_id
+        INNER JOIN users u ON u.id = c.user_id
+        WHERE n.admin_id = ? AND ${loc.clause}
+        ORDER BY n.is_read ASC, n.created_at DESC, n.id DESC
+      `,
+      [req.authUser.id, ...loc.params]
+    );
 
     const unreadCount = notifications.reduce((acc, item) => acc + (item.is_read === 0 ? 1 : 0), 0);
 
@@ -434,13 +471,16 @@ router.get('/notifications', (req, res) => {
  * POST /api/admin/notifications/read
  * Marks all unread notifications belonging to the logged-in Admin as read while preserving history.
  */
-router.post('/notifications/read', (req, res) => {
+router.post('/notifications/read', async (req, res) => {
   try {
-    const result = db.prepare(`
-      UPDATE notifications
-      SET is_read = 1
-      WHERE admin_id = ? AND is_read = 0
-    `).run(req.authUser.id);
+    const result = await execute(
+      `
+        UPDATE notifications
+        SET is_read = 1
+        WHERE admin_id = ? AND is_read = 0
+      `,
+      [req.authUser.id]
+    );
 
     return res.json({
       message: 'All notifications marked as read.',
@@ -456,28 +496,34 @@ router.post('/notifications/read', (req, res) => {
  * POST /api/admin/notifications/:id/read
  * Marks a single Admin notification as read while preserving history.
  */
-router.post('/notifications/:id/read', (req, res) => {
+router.post('/notifications/:id/read', async (req, res) => {
   try {
     const notifId = Number(req.params.id);
     if (!Number.isInteger(notifId) || notifId <= 0) {
       return res.status(400).json({ error: 'Invalid notification ID.' });
     }
 
-    const existing = db.prepare(`
-      SELECT id, admin_id, is_read
-      FROM notifications
-      WHERE id = ? AND admin_id = ?
-    `).get(notifId, req.authUser.id);
+    const existing = await queryOne(
+      `
+        SELECT id, admin_id, is_read
+        FROM notifications
+        WHERE id = ? AND admin_id = ?
+      `,
+      [notifId, req.authUser.id]
+    );
 
     if (!existing) {
       return res.status(404).json({ error: 'Notification not found.' });
     }
 
-    db.prepare(`
-      UPDATE notifications
-      SET is_read = 1
-      WHERE id = ? AND admin_id = ?
-    `).run(notifId, req.authUser.id);
+    await execute(
+      `
+        UPDATE notifications
+        SET is_read = 1
+        WHERE id = ? AND admin_id = ?
+      `,
+      [notifId, req.authUser.id]
+    );
 
     return res.json({
       message: 'Notification marked as read.',

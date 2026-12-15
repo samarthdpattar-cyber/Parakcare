@@ -1,6 +1,6 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
-const { db } = require('../database/db');
+const { queryOne, insertReturningId, execute } = require('../database/db');
 const { loadAuthenticatedUser, requireAuth } = require('../middleware/auth');
 const {
   loginRateLimit,
@@ -20,7 +20,6 @@ function normalizePhone(raw) {
 /**
  * POST /api/auth/register
  * Public registration for Citizens ONLY.
- * Admin accounts cannot be created through this endpoint.
  */
 router.post('/register', async (req, res) => {
   try {
@@ -46,23 +45,28 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ error: 'Password and Confirm Password do not match.' });
     }
 
-    const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+    const existing = await queryOne('SELECT id FROM users WHERE email = ?', [email]);
     if (existing) {
       return res.status(409).json({ error: 'An account with this email already exists.' });
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
-    const result = db.prepare(`
-      INSERT INTO users (name, email, phone, password, role, assigned_city, assigned_area)
-      VALUES (?, ?, ?, ?, 'citizen', NULL, NULL)
-    `).run(name, email, phone, passwordHash);
+    const newUserId = await insertReturningId(
+      `
+        INSERT INTO users (name, email, phone, password, role, assigned_city, assigned_area)
+        VALUES (?, ?, ?, ?, 'citizen', NULL, NULL)
+      `,
+      [name, email, phone, passwordHash]
+    );
 
-    const newUserId = Number(result.lastInsertRowid);
-    const newUser = db.prepare(`
-      SELECT id, name, email, phone, role, assigned_city, assigned_area, created_at
-      FROM users
-      WHERE id = ?
-    `).get(newUserId);
+    const newUser = await queryOne(
+      `
+        SELECT id, name, email, phone, role, assigned_city, assigned_area, created_at
+        FROM users
+        WHERE id = ?
+      `,
+      [newUserId]
+    );
 
     req.session.regenerate((err) => {
       if (err) {
@@ -83,7 +87,6 @@ router.post('/register', async (req, res) => {
 /**
  * POST /api/auth/login
  * Rate-limited login for Citizens and Area Administrators.
- * Enforces role separation when loginAs ('citizen' | 'admin') is supplied.
  */
 router.post('/login', loginRateLimit, async (req, res) => {
   try {
@@ -99,11 +102,14 @@ router.post('/login', loginRateLimit, async (req, res) => {
       return res.status(400).json({ error: 'Invalid login portal selection.' });
     }
 
-    const user = db.prepare(`
-      SELECT id, name, email, phone, password, role, assigned_city, assigned_area, created_at
-      FROM users
-      WHERE email = ?
-    `).get(email);
+    const user = await queryOne(
+      `
+        SELECT id, name, email, phone, password, role, assigned_city, assigned_area, created_at
+        FROM users
+        WHERE email = ?
+      `,
+      [email]
+    );
 
     if (!user) {
       recordFailedLogin(req.rateLimitKey);
@@ -175,17 +181,21 @@ router.post('/logout', (req, res) => {
  * GET /api/auth/me
  * Returns the live sanitized database record for the authenticated user.
  */
-router.get('/me', (req, res) => {
-  const user = loadAuthenticatedUser(req);
-  return res.json({ user });
+router.get('/me', async (req, res) => {
+  try {
+    const user = await loadAuthenticatedUser(req);
+    return res.json({ user });
+  } catch (err) {
+    console.error('Get me error:', err);
+    return res.status(500).json({ error: 'Unable to load current user.' });
+  }
 });
 
 /**
  * PATCH /api/auth/profile
  * Allows an authenticated user to update only their own name and phone number.
- * Role and assigned location can never be altered here.
  */
-router.patch('/profile', requireAuth, (req, res) => {
+router.patch('/profile', requireAuth, async (req, res) => {
   try {
     const name = String(req.body.name || '').trim();
     const phone = normalizePhone(req.body.phone);
@@ -197,13 +207,13 @@ router.patch('/profile', requireAuth, (req, res) => {
       return res.status(400).json({ error: 'Please provide a valid 10 to 15 digit phone number.' });
     }
 
-    db.prepare('UPDATE users SET name = ?, phone = ? WHERE id = ?').run(
+    await execute('UPDATE users SET name = ?, phone = ? WHERE id = ?', [
       name,
       phone,
       req.authUser.id
-    );
+    ]);
 
-    const updated = loadAuthenticatedUser(req);
+    const updated = await loadAuthenticatedUser(req);
     return res.json({
       message: 'Profile updated successfully.',
       user: updated

@@ -1,6 +1,8 @@
 const express = require('express');
 const {
-  db,
+  queryAll,
+  queryOne,
+  insertReturningId,
   ALLOWED_SUPPORT_CATEGORIES
 } = require('../database/db');
 const { requireCitizen } = require('../middleware/auth');
@@ -14,24 +16,27 @@ router.use(requireCitizen);
  * GET /api/support/my
  * Lists support/service tickets submitted by the currently logged-in Citizen.
  */
-router.get('/my', (req, res) => {
+router.get('/my', async (req, res) => {
   try {
-    const tickets = db.prepare(`
-      SELECT
-        st.id,
-        st.subject,
-        st.category,
-        st.message,
-        st.status,
-        st.admin_reply,
-        st.created_at,
-        st.updated_at,
-        u.name AS replied_by_name
-      FROM support_tickets st
-      LEFT JOIN users u ON u.id = st.replied_by
-      WHERE st.user_id = ?
-      ORDER BY st.created_at DESC, st.id DESC
-    `).all(req.authUser.id);
+    const tickets = await queryAll(
+      `
+        SELECT
+          st.id,
+          st.subject,
+          st.category,
+          st.message,
+          st.status,
+          st.admin_reply,
+          st.created_at,
+          st.updated_at,
+          u.name AS replied_by_name
+        FROM support_tickets st
+        LEFT JOIN users u ON u.id = st.replied_by
+        WHERE st.user_id = ?
+        ORDER BY st.created_at DESC, st.id DESC
+      `,
+      [req.authUser.id]
+    );
 
     return res.json({
       tickets,
@@ -47,7 +52,7 @@ router.get('/my', (req, res) => {
  * POST /api/support
  * Submits a new Customer Support / Service inquiry from a Citizen.
  */
-router.post('/', (req, res) => {
+router.post('/', async (req, res) => {
   try {
     const subject = String(req.body.subject || '').trim();
     const category = String(req.body.category || '').trim();
@@ -63,12 +68,15 @@ router.post('/', (req, res) => {
       return res.status(400).json({ error: 'Support message must be between 10 and 1500 characters.' });
     }
 
-    const result = db.prepare(`
-      INSERT INTO support_tickets (user_id, subject, category, message, status)
-      VALUES (?, ?, ?, ?, 'Open')
-    `).run(req.authUser.id, subject, category, message);
+    const ticketId = await insertReturningId(
+      `
+        INSERT INTO support_tickets (user_id, subject, category, message, status)
+        VALUES (?, ?, ?, ?, 'Open')
+      `,
+      [req.authUser.id, subject, category, message]
+    );
 
-    const created = db.prepare('SELECT * FROM support_tickets WHERE id = ?').get(Number(result.lastInsertRowid));
+    const created = await queryOne('SELECT * FROM support_tickets WHERE id = ?', [ticketId]);
     return res.status(201).json({
       message: 'Support request submitted! Our HDMC support team will respond shortly.',
       ticket: created

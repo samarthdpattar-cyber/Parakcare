@@ -8,7 +8,15 @@ const os = require('os');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 
-const { initDatabase, db, checkpointDatabase, ALLOWED_CATEGORIES, ALLOWED_SUPPORT_CATEGORIES } = require('./database/db');
+const {
+  initDatabase,
+  isPostgres,
+  queryOne,
+  execute,
+  checkpointDatabase,
+  ALLOWED_CATEGORIES,
+  ALLOWED_SUPPORT_CATEGORIES
+} = require('./database/db');
 const bcrypt = require('bcryptjs');
 const { LOCATIONS, canAdminAccessLocation } = require('./config/locations');
 const { loadAuthenticatedUser } = require('./middleware/auth');
@@ -23,37 +31,88 @@ const PORT = Number(process.env.PORT) || 3000;
 // Trust reverse proxy headers (enables HTTPS tunnels & cloud hosting)
 app.set('trust proxy', 1);
 
-// Initialize SQLite tables (never seeds demo data)
-initDatabase();
+/**
+ * Persistent SQLite / PostgreSQL session store so logins survive server restarts and Render sleeps.
+ */
+class DatabaseSessionStore extends session.Store {
+  get(sid, callback) {
+    const now = Date.now();
+    queryOne('SELECT sess, expire_at FROM user_sessions WHERE sid = ?', [sid])
+      .then((row) => {
+        if (!row) return callback(null, null);
+        if (Number(row.expire_at) <= now) {
+          execute('DELETE FROM user_sessions WHERE sid = ?', [sid]).catch(() => {});
+          return callback(null, null);
+        }
+        return callback(null, JSON.parse(row.sess));
+      })
+      .catch((err) => callback(err));
+  }
+
+  set(sid, sess, callback) {
+    const maxAgeMs = Number(sess?.cookie?.originalMaxAge || 1000 * 60 * 60 * 24);
+    const expireAt = Date.now() + maxAgeMs;
+    const payload = JSON.stringify(sess);
+
+    const sql = isPostgres
+      ? `
+          INSERT INTO user_sessions (sid, sess, expire_at)
+          VALUES (?, ?, ?)
+          ON CONFLICT (sid) DO UPDATE SET sess = EXCLUDED.sess, expire_at = EXCLUDED.expire_at
+        `
+      : `
+          INSERT OR REPLACE INTO user_sessions (sid, sess, expire_at)
+          VALUES (?, ?, ?)
+        `;
+
+    execute(sql, [sid, payload, expireAt])
+      .then(() => callback && callback(null))
+      .catch((err) => callback && callback(err));
+  }
+
+  destroy(sid, callback) {
+    execute('DELETE FROM user_sessions WHERE sid = ?', [sid])
+      .then(() => callback && callback(null))
+      .catch((err) => callback && callback(err));
+  }
+
+  touch(sid, sess, callback) {
+    this.set(sid, sess, callback);
+  }
+}
 
 /**
- * Optional cloud-deployment helper (e.g., Render free tier without shell access):
- * If ADMIN_EMAIL and ADMIN_PASSWORD env vars are provided and no account exists
- * for that email yet, securely provision the Hubballi (HDMC) Admin on startup.
+ * Provision Hubballi (HDMC) Admin from ADMIN_EMAIL / ADMIN_PASSWORD environment variables if not present yet.
  */
-function ensureAdminFromEnv() {
+async function ensureAdminFromEnv() {
   const email = String(process.env.ADMIN_EMAIL || '').trim().toLowerCase();
   const password = String(process.env.ADMIN_PASSWORD || '');
   const name = String(process.env.ADMIN_NAME || 'HDMC ParkCare Admin').trim();
 
   if (!email || password.length < 6) return;
 
-  const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+  const existing = await queryOne('SELECT id FROM users WHERE email = ?', [email]);
   if (existing) return;
 
-  const hash = bcrypt.hashSync(password, 12);
-  db.prepare(`
-    INSERT INTO users (name, email, phone, password, role, assigned_city, assigned_area)
-    VALUES (?, ?, '', ?, 'admin', 'Hubballi', 'HDMC')
-  `).run(name, email, hash);
+  const hash = await bcrypt.hash(password, 12);
+  await execute(
+    `
+      INSERT INTO users (name, email, phone, password, role, assigned_city, assigned_area)
+      VALUES (?, ?, '', ?, 'admin', 'Hubballi', 'HDMC')
+    `,
+    [name, email, hash]
+  );
   console.log(`  Cloud Admin provisioned for Hubballi (HDMC): ${email}`);
 }
 
-ensureAdminFromEnv();
+const sessionSecret =
+  process.env.SESSION_SECRET ||
+  (process.env.DATABASE_URL
+    ? crypto.createHash('sha256').update(`parkcare:${process.env.DATABASE_URL}`).digest('hex')
+    : crypto.randomBytes(32).toString('hex'));
 
-const sessionSecret = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 if (!process.env.SESSION_SECRET) {
-  console.warn('Warning: SESSION_SECRET not set in .env; using temporary runtime secret.');
+  console.warn('Warning: SESSION_SECRET not set in .env; using derived/runtime secret.');
 }
 
 app.use(express.json());
@@ -62,6 +121,7 @@ app.use(express.urlencoded({ extended: true }));
 app.use(
   session({
     name: 'parkcare.sid',
+    store: new DatabaseSessionStore(),
     secret: sessionSecret,
     resave: false,
     saveUninitialized: false,
@@ -75,38 +135,50 @@ app.use(
 );
 
 // Redirect root and legacy index.html directly to login or authenticated dashboard
-function handleEntryRedirect(req, res) {
-  const user = loadAuthenticatedUser(req);
-  if (!user) {
+async function handleEntryRedirect(req, res) {
+  try {
+    const user = await loadAuthenticatedUser(req);
+    if (!user) {
+      return res.redirect('/login.html');
+    }
+    return res.redirect(user.role === 'admin' ? '/admin-dashboard.html' : '/citizen-dashboard.html');
+  } catch (_err) {
     return res.redirect('/login.html');
   }
-  return res.redirect(user.role === 'admin' ? '/admin-dashboard.html' : '/citizen-dashboard.html');
 }
 
 app.get('/', handleEntryRedirect);
 app.get('/index.html', handleEntryRedirect);
 
 // Server-side protection for dashboard HTML pages
-app.get('/citizen-dashboard.html', (req, res, next) => {
-  const user = loadAuthenticatedUser(req);
-  if (!user) {
+app.get('/citizen-dashboard.html', async (req, res, next) => {
+  try {
+    const user = await loadAuthenticatedUser(req);
+    if (!user) {
+      return res.redirect('/login.html');
+    }
+    if (user.role === 'admin') {
+      return res.redirect('/admin-dashboard.html');
+    }
+    return next();
+  } catch (_err) {
     return res.redirect('/login.html');
   }
-  if (user.role === 'admin') {
-    return res.redirect('/admin-dashboard.html');
-  }
-  return next();
 });
 
-app.get('/admin-dashboard.html', (req, res, next) => {
-  const user = loadAuthenticatedUser(req);
-  if (!user) {
+app.get('/admin-dashboard.html', async (req, res, next) => {
+  try {
+    const user = await loadAuthenticatedUser(req);
+    if (!user) {
+      return res.redirect('/login.html?mode=admin');
+    }
+    if (user.role !== 'admin') {
+      return res.redirect('/citizen-dashboard.html');
+    }
+    return next();
+  } catch (_err) {
     return res.redirect('/login.html?mode=admin');
   }
-  if (user.role !== 'admin') {
-    return res.redirect('/citizen-dashboard.html');
-  }
-  return next();
 });
 
 // Serve static frontend files (HTML, CSS, JS)
@@ -121,41 +193,58 @@ app.get('/api/locations', (_req, res) => {
   });
 });
 
-// Protected route for uploaded complaint photos:
-// Citizens can only view photos of their own complaints.
-// Admins can only view photos of complaints in their assigned_city & assigned_area.
-app.get('/uploads/:filename', (req, res) => {
-  const user = loadAuthenticatedUser(req);
-  if (!user) {
-    return res.status(401).json({ error: 'Authentication required to view complaint photos.' });
+// Protected route for uploaded complaint photos
+app.get('/uploads/:filename', async (req, res) => {
+  try {
+    const user = await loadAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'Authentication required to view complaint photos.' });
+    }
+
+    const safeFilename = path.basename(req.params.filename);
+    const complaint = await queryOne(
+      'SELECT user_id, city, area FROM complaints WHERE image = ?',
+      [safeFilename]
+    );
+
+    if (!complaint) {
+      return res.status(404).json({ error: 'Image not found.' });
+    }
+
+    if (user.role === 'citizen' && complaint.user_id !== user.id) {
+      return res.status(403).json({ error: 'Access denied to this photograph.' });
+    }
+
+    if (
+      user.role === 'admin' &&
+      !canAdminAccessLocation(user, complaint.city, complaint.area)
+    ) {
+      return res.status(403).json({ error: 'Access denied. Complaint belongs to another area.' });
+    }
+
+    if (isPostgres) {
+      const imageRow = await queryOne(
+        'SELECT mime_type, data FROM complaint_images WHERE filename = ?',
+        [safeFilename]
+      );
+      if (!imageRow || !imageRow.data) {
+        return res.status(404).json({ error: 'Image file missing in database.' });
+      }
+      res.set('Cache-Control', 'private, no-store');
+      res.type(imageRow.mime_type || 'image/jpeg');
+      return res.send(imageRow.data);
+    }
+
+    const filePath = path.join(__dirname, 'uploads', safeFilename);
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ error: 'Image file missing on disk.' });
+    }
+
+    return res.sendFile(filePath);
+  } catch (err) {
+    console.error('Serve upload error:', err);
+    return res.status(500).json({ error: 'Unable to load complaint photograph.' });
   }
-
-  const safeFilename = path.basename(req.params.filename);
-  const complaint = db
-    .prepare('SELECT user_id, city, area FROM complaints WHERE image = ?')
-    .get(safeFilename);
-
-  if (!complaint) {
-    return res.status(404).json({ error: 'Image not found.' });
-  }
-
-  if (user.role === 'citizen' && complaint.user_id !== user.id) {
-    return res.status(403).json({ error: 'Access denied to this photograph.' });
-  }
-
-  if (
-    user.role === 'admin' &&
-    !canAdminAccessLocation(user, complaint.city, complaint.area)
-  ) {
-    return res.status(403).json({ error: 'Access denied. Complaint belongs to another area.' });
-  }
-
-  const filePath = path.join(__dirname, 'uploads', safeFilename);
-  if (!fs.existsSync(filePath)) {
-    return res.status(404).json({ error: 'Image file missing on disk.' });
-  }
-
-  return res.sendFile(filePath);
 });
 
 // Mount API routes (disable HTTP caching on dynamic database APIs)
@@ -170,7 +259,11 @@ app.use('/api/support', supportRoutes);
 
 // Health check endpoint
 app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'ParkCare' });
+  res.json({
+    status: 'ok',
+    service: 'ParkCare',
+    storage: isPostgres ? 'postgresql' : 'sqlite'
+  });
 });
 
 // Global error handler (including Multer upload validation errors)
@@ -269,26 +362,37 @@ process.on('SIGTERM', () => {
 });
 process.on('exit', gracefulShutdown);
 
-const server = app.listen(PORT, '0.0.0.0', () => {
-  const lanUrls = getLanUrls(PORT);
-  console.log('=====================================================');
-  console.log('  ParkCare server started successfully!');
-  console.log(`  PC URL:           http://localhost:${PORT}`);
-  if (lanUrls.length > 0) {
-    console.log(`  Phone Wi-Fi URL:  ${lanUrls[0]}`);
-  }
-  console.log('  Connecting public phone link automatically...');
-  console.log('=====================================================');
-  startPublicTunnel(PORT);
-});
+async function bootstrap() {
+  await initDatabase();
+  await ensureAdminFromEnv();
 
-server.on('error', (err) => {
-  if (err && err.code === 'EADDRINUSE') {
-    console.error(`\nError: Port ${PORT} is already in use by another running server.`);
-    console.error('Close the other terminal running Node, or run in PowerShell:');
-    console.error('  Get-Process node -ErrorAction SilentlyContinue | Stop-Process -Force');
-    console.error('Then run: npm.cmd start\n');
-    process.exit(1);
-  }
-  throw err;
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    const lanUrls = getLanUrls(PORT);
+    console.log('=====================================================');
+    console.log('  ParkCare server started successfully!');
+    console.log(`  Database Mode:    ${isPostgres ? 'PostgreSQL (Persistent Cloud)' : 'SQLite (Local)'}`);
+    console.log(`  PC URL:           http://localhost:${PORT}`);
+    if (lanUrls.length > 0) {
+      console.log(`  Phone Wi-Fi URL:  ${lanUrls[0]}`);
+    }
+    console.log('  Connecting public phone link automatically...');
+    console.log('=====================================================');
+    startPublicTunnel(PORT);
+  });
+
+  server.on('error', (err) => {
+    if (err && err.code === 'EADDRINUSE') {
+      console.error(`\nError: Port ${PORT} is already in use by another running server.`);
+      console.error('Close the other terminal running Node, or run in PowerShell:');
+      console.error('  Get-Process node -ErrorAction SilentlyContinue | Stop-Process -Force');
+      console.error('Then run: npm.cmd start\n');
+      process.exit(1);
+    }
+    throw err;
+  });
+}
+
+bootstrap().catch((err) => {
+  console.error('Failed to start ParkCare server:', err);
+  process.exit(1);
 });

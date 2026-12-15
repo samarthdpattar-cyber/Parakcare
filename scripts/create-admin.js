@@ -12,7 +12,7 @@
 require('dotenv').config();
 const readline = require('readline');
 const bcrypt = require('bcryptjs');
-const { db, initDatabase } = require('../database/db');
+const { initDatabase, queryOne, insertReturningId } = require('../database/db');
 const { LOCATIONS, getCities, isValidCityArea } = require('../config/locations');
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -35,7 +35,7 @@ function ask(rl, question) {
 }
 
 async function run() {
-  initDatabase();
+  await initDatabase();
 
   const args = parseArgs(process.argv);
   let name = args.name || process.env.ADMIN_NAME || '';
@@ -88,20 +88,23 @@ async function run() {
     process.exit(1);
   }
 
-  const existing = db.prepare('SELECT id, role FROM users WHERE email = ?').get(email);
+  const existing = await queryOne('SELECT id, role FROM users WHERE email = ?', [email]);
   if (existing) {
     console.error(`Error: An account with email "${email}" already exists (role: ${existing.role}).`);
     process.exit(1);
   }
 
   const hashedPassword = await bcrypt.hash(password, 12);
-  const result = db.prepare(`
-    INSERT INTO users (name, email, phone, password, role, assigned_city, assigned_area)
-    VALUES (?, ?, '', ?, 'admin', ?, ?)
-  `).run(name, email, hashedPassword, city, area);
+  const newId = await insertReturningId(
+    `
+      INSERT INTO users (name, email, phone, password, role, assigned_city, assigned_area)
+      VALUES (?, ?, '', ?, 'admin', ?, ?)
+    `,
+    [name, email, hashedPassword, city, area]
+  );
 
   console.log('\nAdministrator created successfully!');
-  console.log(`  ID:            ${result.lastInsertRowid}`);
+  console.log(`  ID:            ${newId}`);
   console.log(`  Name:          ${name}`);
   console.log(`  Email:         ${email}`);
   console.log(`  Assigned City: ${city}`);
